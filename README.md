@@ -1,324 +1,169 @@
-# Stanterprise Playwright Reporter Test Suite
+# Observer sample test repository
 
-Comprehensive test suite for testing the `stanterprise-playwright-reporter`.
+A Playwright TypeScript project that shows how to report to
+[Observer](https://observer.rocks) with `@stanterprise/playwright-reporter`. It has three uses:
 
-## Installation
+| Purpose | What runs | When | Pass criteria |
+| --- | --- | --- | --- |
+| **Demo data** | Lifelike suite with chaos, reported to `grpc.observer.rocks` | [Lifelike suite](.github/workflows/lifelike.yml) at 06:17 and 18:17 UTC | No problems outside chaos-tagged tests, every planned test reported, reporter delivered |
+| **Lifelike testbed** | The same suite, on demand, with or without chaos | Manual dispatch or locally | Same as above; with chaos off, every test must pass |
+| **Performance** | [Observer workload suites](workloads/observer-load/README.md) (up to 6,000 tests / 349,800 step events) | [Observer workload](.github/workflows/observer-load.yml), manual dispatch only | Every planned test and step was delivered |
 
-Use Node.js 24 to match CI.
+Pull requests run [CI](.github/workflows/ci.yml): type checks, the verifier and
+workload unit tests, and the lifelike suite with chaos off (no Observer reporting).
+
+## Quick start
+
+Use Node.js 24.
 
 ```bash
 npm ci
-npx playwright install --with-deps chromium
+npx playwright install --with-deps chromium firefox webkit
+npm test                 # lifelike suite with chaos (results stay local)
+npm run test:stable      # chaos off: everything should pass
+npm run test:report      # open the HTML report
+npm run app              # browse the app under test at http://localhost:3100
 ```
 
-The reporter dependency uses the published `@stanterprise/playwright-reporter` package.
+Local runs never contact Observer unless you opt in (see [Reporting to Observer](#reporting-to-observer)).
 
-## GitHub Actions verification
+## The app under test: Acme Shop
 
-The GitHub repository is `stanterprise/sample_test_repo` (the local directory is
-`PW_experiment`). Run **dispatch_workflow** from the Actions tab on the branch
-containing these changes. The test jobs use Node.js 24 on Ubuntu 24.04.
+[app/server.mjs](app/server.mjs) is a dependency-free outdoor gear shop with a REST API, served
+automatically by Playwright's `webServer` (port `ACME_PORT`, default 3100). Its state lives in
+memory, so every run starts from the same seed. It provides sign-in, catalog search and filters,
+cart, checkout with shipping rules, asynchronously confirmed orders, refunds, CSV exports,
+profile photos, an admin console and an API with bearer tokens.
 
-- Set the repository secret `STANTERPRISE_INGESTION_AUTH_KEY` to the production
-  Observer ingestion key (at least 32 printable, non-whitespace ASCII characters).
-- Start with `execution_type=unsharded` and the default Playwright arguments:
-  `tests/ui/observer-ui-smoke.spec.ts tests/attachments.spec.ts --project=chromium`.
-  These run the focused UI test and three attachment tests. The screenshot test
-  also requires access to `https://example.com`.
-- Choose `execution_type=sharded` to distribute the same tests across the selected
-  number of jobs. All shards share one Observer run ID; workflow reruns use a new ID.
-- Results are sent over TLS to `grpc.observer.rocks:443`, marked `MARKER=gha-smoke`,
-  and linked to the workflow through `WORKFLOW_URL` metadata. JSON results and
-  attachments are retained as GitHub artifacts for seven days.
+| Seeded account | Password | Role |
+| --- | --- | --- |
+| `casey@acme.test` | `demo-pass` | shopper |
+| `ada@acme.test` | `admin-pass` | admin |
 
-Leaving the Playwright arguments empty runs the entire suite, including tests
-that intentionally fail. A green workflow confirms the selected tests passed;
-the reporter can log delivery errors without failing Playwright. Verify the run
-appears in Observer and that you can download `spaces-smoke.txt` (128 KiB) from
-the UI. To confirm Spaces handled the upload, find `attachment uploaded to S3`
-for `spaces-smoke.txt` in the processor logs and check that the logged object key
-exists in `observer-artifacts`. The generated `spaces-mosaic.png` fixture
-exercises file-backed uploads, S3 image thumbnails, and full-size viewing.
-Attachments smaller than 100 KiB stay inline.
+Tests create their own shoppers with a per-run e-mail suffix; the `cleanup` teardown project
+deletes them. Requests with `x-simulate-fault: 1` or `x-simulate-latency: <ms>` make the API fail or slow down.
 
-Reporter 1.2.0 reads file-backed `path` attachments on the runner and sends
-their bytes. Its default limits are 10 MiB per attachment and 30 MiB total
-per test or step.
+ACME-142 is a deliberate bug: partial refunds are rounded down to whole dollars. Tests that
+cover it are marked `test.fail()` and stay green until it is fixed.
 
-## Observer projected-load and stress suites
+## Lifelike suite
 
-The separate [Observer workload suites](workloads/observer-load/README.md) generate
-3,000 projected-load tests or 6,000 stress tests: mostly 5-20 steps each, with
-4/8 heavy cases of 5,000-20,000 nested steps. Run them through the manual **Observer workload** GitHub Actions
-workflow, starting with its small `smoke` profile. These suites are excluded from
-the normal Playwright configuration and existing dispatch workflow.
-
-**Completion first:** 174,900 / 349,800 step events run without a custom batch
-or job deadline; each batch drains its reporter queue completely, and artifacts
-record the measured duration. GitHub-hosted load jobs remain subject to the
-platform's six-hour limit. See the guide for assumptions, batching and artifacts
-for subsequent Observer API/UI analysis.
-
-## Observer UI Scale-Out
-
-The repository now includes a reusable page object pattern for synthetic but fully interactive Playwright UI coverage:
-
-- `tests/support/page-objects/observer-demo.page.ts` centralizes selectors and interactions.
-- `tests/support/fixtures.ts` exposes the page object as a shared fixture.
-- `tests/support/observer-ui-suite.ts` registers nested-step observer workflows from compact scenario definitions.
-- `tests/ui/observer-ui-smoke.spec.ts` is the focused smoke spec for the pattern.
-- `tests/generated/observer-ui/` is generated from `scripts/generate-observer-ui-suite.mjs` and is intended to hold 2048 deterministic UI spec files.
-
-### Generate the large UI suite
-
-```bash
-npm run generate:observer-ui
+```
+tests/
+  setup/        app.setup.ts (health check, admin sign-in → .auth/admin.json), cleanup.teardown.ts
+  e2e/          auth, catalog, cart, checkout, orders, profile, admin, network,
+                accessibility, mobile, showcase, chaos/flaky, chaos/unstable
+  api/          catalog, auth, orders, resilience
+  support/      fixtures, custom matchers, page objects, chaos helpers, test data
 ```
 
-### Run the focused smoke check
+Projects: `setup` → `chromium` (all e2e except `@mobile`), `firefox` and `webkit` (`@cross-browser`),
+`mobile-chrome` (Pixel 7, `@mobile`), `api` (request-only), then `cleanup`.
+
+### Scenario coverage
+
+- **Organization:** nested `describe`, `describe.serial`, `describe.configure`, tags on
+  describes and tests, annotations (owner, issue), `test.step` with nesting, `box`, `timeout` and `test.step.skip`.
+- **Outcomes:** pass, retry-then-pass (flaky), fail, `test.fail` (expected failure and
+  unexpected pass), `test.skip` (static, conditional, runtime), `test.fixme`, `test.slow`.
+- **Fixtures:** worker-scoped accounts, auto fixtures, option fixtures with `test.use`, overridden
+  `storageState`, setup/teardown projects with saved authentication, page objects.
+- **Assertions:** web-first assertions, `expect.soft`, `expect.poll`, `toPass`, custom
+  matchers (`toBeOrderId`, `toShowAmount`), ARIA snapshots, `toBeOK`.
+- **Browser features:** dialogs, popups and new tabs, downloads, file uploads, iframes, keyboard and
+  mouse input, the `page.clock` API, geolocation and permissions, clipboard, locale and timezone,
+  `addInitScript`, `evaluate`, console and page-error capture, mobile emulation and touch.
+- **Network:** `page.route` mocking (`fulfill`), live response patching (`route.fetch`), header rewriting
+  (`continue`), offline mode, request tracking, waiting for responses, API testing with `request` contexts.
+- **Attachments:** JSON, text, screenshots, CSV downloads, traces, videos and screenshots on failure, and
+  artifacts of 100 KiB or more (a 3.6 MB PNG and a 128 KiB log) that Observer stores in object storage.
+
+### Chaos: flaky and randomly failing tests
+
+Random faults are injected only into tests tagged `@flaky` or `@unstable` (in
+`tests/e2e/chaos/` and `tests/api/resilience.api.spec.ts`). Each attempt re-rolls, so results vary from run to run.
+
+| Tag | Retries | Typical faults | Typical Observer outcome |
+| --- | --- | --- | --- |
+| `@flaky` | default (2 on CI) | slow API, payment 503, failing `beforeAll`/`afterEach` hooks | flaky, sometimes failed |
+| `@unstable` | none | recommendations 500, slow export download, search latency spike, a canary that unexpectedly passes | sometimes failed |
+
+Every injected fault is recorded as a `chaos` annotation on the test. Controls:
+
+- `CHAOS=off` disables all faults.
+- `CHAOS_RATE=<n>` multiplies the fault probabilities (default `1`; `3` makes most chaos tests fail).
+
+### Verifying a run
+
+Playwright exits non-zero whenever chaos strikes, so automation uses
+[scripts/verify-run.cjs](scripts/verify-run.cjs) to tell intentional chaos from real breakage:
 
 ```bash
-npm run test:observer-ui:smoke
+npx playwright test --list --reporter=json > planned.json   # optional: plan
+npx playwright test > run.log                                # run
+npm run verify:run -- --report test-results/results.json --expected planned.json --log run.log
 ```
 
-### Run the generated observer UI suite
+It fails when a test outside the chaos tags fails, is flaky or is skipped without a skip/fixme
+annotation; when a planned test is missing; or when the reporter logged a delivery error. Options:
+
+- `--strict`: also rejects chaos outcomes (use with `CHAOS=off`).
+- `--require-delivery`: requires the reporter's completion line in every log.
+
+A Markdown summary is written to `GITHUB_STEP_SUMMARY` when that variable is set.
+
+## Reporting to Observer
+
+Reporting is opt-in: [playwright.config.ts](playwright.config.ts) adds the Stanterprise reporter only
+when `STANTERPRISE_GRPC_ENABLED=true`, and never for `--list`. Having an ingestion key in your
+environment is not enough.
 
 ```bash
-npm run test:observer-ui
-```
-
-The existing shell runners now forward any Playwright arguments you pass, for example:
-
-```bash
-./verbose-run.sh tests/generated/observer-ui --grep @observer-ui
-./unsharded-run.sh tests/ui/observer-ui-smoke.spec.ts --project=chromium
-```
-
-## Test Files
-
-### 1. `passing.spec.ts`
-
-- **Purpose**: Tests that always pass successfully
-- **Coverage**:
-  - Simple assertions
-  - Multiple assertions
-  - Tests with steps (single and nested)
-  - Tests with annotations
-  - Page interactions
-  - Various passing scenarios
-
-### 2. `failing.spec.ts`
-
-- **Purpose**: Tests that intentionally fail
-- **Coverage**:
-  - Simple assertion failures
-  - Failures with custom messages
-  - Failing steps in multi-step tests
-  - Nested step failures
-  - Array and object comparison failures
-  - Page interaction failures
-  - Timeout failures
-  - Edge case failures
-
-### 3. `skipped.spec.ts`
-
-- **Purpose**: Tests that are skipped or marked as fixme
-- **Coverage**:
-  - Explicitly skipped tests (`test.skip()`)
-  - Conditionally skipped tests
-  - Tests marked as fixme
-  - Entire skipped suites
-  - Mixed skip scenarios
-
-### 4. `flaky.spec.ts`
-
-- **Purpose**: Tests that may pass or fail randomly
-- **Coverage**:
-  - Tests that pass on retry
-  - Random failure simulation
-  - Time-based flaky behavior
-  - Flaky page interactions
-  - Network-like flaky behavior
-  - Race condition simulation
-
-### 5. `tags-and-annotations.spec.ts`
-
-- **Purpose**: Tests with various tags and metadata
-- **Coverage**:
-  - Smoke, regression, critical tags
-  - Issue tracking annotations
-  - Owner and team metadata
-  - Priority levels
-  - Custom annotations
-  - Performance, security, accessibility tags
-  - Business-critical classifications
-
-### 6. `performance.spec.ts`
-
-- **Purpose**: Performance and stress testing
-- **Coverage**:
-  - Page load time measurements
-  - Multiple navigation performance
-  - Slow tests with extended timeouts
-  - Parallel operations performance
-  - Resource loading metrics
-  - Stress tests (memory, CPU)
-  - Custom timeout configurations
-
-### 7. `complex-scenarios.spec.ts`
-
-- **Purpose**: Complex multi-step scenarios
-- **Coverage**:
-  - User journeys
-  - Deeply nested steps (5 levels)
-  - Multiple assertion groups
-  - Error recovery patterns
-  - Data-driven tests
-  - Parallel execution
-  - Mixed results (pass/fail/skip)
-  - Before/after hooks
-
-### 8. `api-simulation.spec.ts`
-
-- **Purpose**: API testing simulation using mocks
-- **Coverage**:
-  - Mock GET/POST requests
-  - API error handling (404, 500)
-  - Pagination simulation
-  - Request/response validation
-  - Header validation
-  - Schema validation
-  - Performance measurements
-  - Concurrent requests
-  - Authentication scenarios
-
-### 9. `new.spec.ts`
-
-- **Purpose**: Original sample test suite
-- **Coverage**:
-  - Parallel test execution
-  - Generated test data
-  - Tags and steps
-  - Deterministic behavior
-
-## Reporter Features Tested
-
-The test suite comprehensively tests the following reporter capabilities:
-
-1. **Test Lifecycle Events**
-   - `onBegin()` - Suite start
-   - `onEnd()` - Suite completion
-   - `onExit()` - Reporter cleanup
-
-2. **Test Results**
-   - Passing tests
-   - Failing tests
-   - Skipped tests
-   - Flaky tests (with retries)
-
-3. **Test Metadata**
-   - Run ID tracking
-   - Start/end times
-   - Duration measurements
-   - Test counts
-
-4. **Test Steps**
-   - Single-level steps
-   - Nested steps (up to 5 levels)
-   - Step success/failure
-   - Step timing
-
-5. **Annotations**
-   - Tags (smoke, regression, api, etc.)
-   - Issue tracking
-   - Ownership
-   - Priority
-   - Custom metadata
-
-6. **Test Organization**
-   - Test suites
-   - Parallel execution
-   - Test hooks (beforeAll, afterAll, beforeEach, afterEach)
-
-## Running the Tests
-
-### Run all tests:
-
-```bash
+STANTERPRISE_GRPC_ENABLED=true \
+STANTERPRISE_INGESTION_AUTH_KEY=... \
+STANTERPRISE_META_MARKER=my-experiment \
 npx playwright test
 ```
 
-### Run specific test file:
+| Variable | Purpose |
+| --- | --- |
+| `STANTERPRISE_GRPC_ENABLED` | `true` to report |
+| `STANTERPRISE_INGESTION_AUTH_KEY` | Ingestion key (32+ printable ASCII characters); never commit it |
+| `STANTERPRISE_GRPC_ADDRESS` or `STANTERPRISE_GRPC_HOST` / `STANTERPRISE_GRPC_PORT` | Target (default `grpc.observer.rocks:443`) |
+| `STANTERPRISE_GRPC_TLS` | `false` for a plaintext local Observer |
+| `STANTERPRISE_RUN_ID` | Share one ID across shards to combine them into one run |
+| `STANTERPRISE_TEST_RUN_NAME` | Run display name |
+| `STANTERPRISE_META_<KEY>` | Run metadata (`<KEY>=value`) |
+| `STANTERPRISE_DEBUG` | `true` for verbose reporter logging |
 
-```bash
-npx playwright test tests/passing.spec.ts
-```
+The reporter uses a 30-second gRPC deadline, because large suites upload their whole test tree at run start.
 
-### Run with specific reporter:
+Helper scripts forward extra Playwright arguments and give each shard its own app port:
 
-```bash
-npx playwright test --reporter=./reporter.ts
-```
+- `./unsharded-run.sh`, `./sharded-run.sh` (12 shards), `./sharded-run-with-attempts.sh` (4 shards run twice into one run):
+  report to a local Observer at `localhost` without TLS.
+- `./verbose-run.sh`: 4 shards to the configured address with verbose logging.
 
-### Run tagged tests:
+## GitHub Actions
 
-```bash
-npx playwright test --grep @smoke
-```
+Set the repository secret `STANTERPRISE_INGESTION_AUTH_KEY` to the demo instance's ingestion key.
 
-### Run the smoke task:
+- **Lifelike suite** ([lifelike.yml](.github/workflows/lifelike.yml)): scheduled runs use 3 shards with
+  chaos on and report to Observer with metadata `SUITE=lifelike`, `TRIGGER`, `BRANCH`, `COMMIT`, `CHAOS` and
+  `WORKFLOW_URL`. Manual dispatch can change the shard count, chaos, chaos rate, Playwright arguments and
+  whether to report. Shards share one run ID; the verify job merges the shard reports, uploads the HTML
+  report and runs the verifier. Schedules run only from the default branch.
+- **Observer workload** ([observer-load.yml](.github/workflows/observer-load.yml)): the performance suites; see
+  [workloads/observer-load/README.md](workloads/observer-load/README.md). Start with `smoke`.
+- **CI** ([ci.yml](.github/workflows/ci.yml)): pull requests and pushes to `master`.
 
-```bash
-npm run test:smoke
-# or use VS Code task: "Playwright run smoke"
-```
+## Useful commands
 
-## Expected Reporter Output
-
-The `stanterprise-playwright-reporter` should capture and report:
-
-1. **Run-level data**:
-   - Unique run ID
-   - Start time
-   - End time
-   - Total duration
-   - Total test count
-   - Pass/fail/skip counts
-
-2. **Test-level data**:
-   - Test name
-   - Test status
-   - Test duration
-   - Test steps
-   - Annotations
-   - Error details (for failures)
-   - Retry information
-
-3. **gRPC Communication**:
-   - Connection status
-   - Event streaming
-   - Error handling
-
-## Configuration
-
-The checked-in configuration uses `grpc.smoke.observer.rocks:443` with TLS
-and `grpcTimeout: 30000` (a 30-second deadline per gRPC attempt). Large suites
-upload their complete test tree at run start, which can exceed the reporter's
-default 1-second deadline. This client deadline is independent of ingress
-proxy timeouts.
-
-Set `STANTERPRISE_INGESTION_AUTH_KEY` through your shell or CI secret store
-to match the smoke release's ingestion key. Do not commit the key.
-
-The reporter can be configured via environment variables:
-
-- `STANTERPRISE_GRPC_ADDRESS` - gRPC server address; this configuration honors it and defaults to `grpc.smoke.observer.rocks:443` for local runs.
-- `STANTERPRISE_GRPC_ENABLED` - Enable/disable gRPC (default: `true`)
-
-## Test Statistics
-
-- **Total test files**: 9
-- **Approximate test count**: 100+
-- **Test types**: Pass, Fail, Skip, Flaky
-- **Max nesting level**: 5 steps deep
-- **Browsers tested**: Chromium (configurable for Firefox, WebKit)
+| Command | Does |
+| --- | --- |
+| `npm test` | Lifelike suite |
+| `npm run test:stable` | Lifelike suite with chaos off |
+| `npm run test:smoke` | `@smoke` tests only |
+| `npm run typecheck` | Type-check the suite and the load workloads |
+| `npm run verify:run:test` | Unit tests for the run verifier |
+| `npm run load:plan` / `load:run` / `load:verify` | Performance workload plan, run and unit tests |

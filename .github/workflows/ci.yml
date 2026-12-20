@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      CHAOS: "off"
+      STANTERPRISE_GRPC_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run verify:run:test
+      - name: Verify the load workload plan
+        run: npm run load:verify
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Plan the lifelike suite
+        run: npx playwright test --list --reporter=json > planned-tests.json
+      - name: Run the lifelike suite without chaos
+        run: npx playwright test || true
+      - name: Every test must pass or be intentionally skipped
+        run: node scripts/verify-run.cjs --strict --report test-results/results.json --expected planned-tests.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
