@@ -95,11 +95,11 @@ jobs:
       STANTERPRISE_GRPC_TLS: "true"
       STANTERPRISE_RUN_ID: lifelike-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
       STANTERPRISE_TEST_RUN_NAME: "Acme Shop lifelike (${{ github.event_name }})"
-      STANTERPRISE_META_SUITE: lifelike
-      STANTERPRISE_META_TRIGGER: ${{ github.event_name }}
-      STANTERPRISE_META_BRANCH: ${{ github.ref_name }}
+      # Observer run markers (comma-separated key=value). Every shard must send the same value:
+      # only the first run-start initializes a run's markers.
+      STANTERPRISE_META_MARKER: >-
+        demo-lifelike,suite=lifelike,source=github-actions,trigger=${{ github.event_name }},branch=${{ github.ref_name }},chaos=${{ (github.event_name == 'schedule' || inputs.chaos) && 'on' || 'off' }},chaos-rate=${{ inputs.chaos_rate || '1' }}
       STANTERPRISE_META_COMMIT: ${{ github.sha }}
-      STANTERPRISE_META_CHAOS: ${{ (github.event_name == 'schedule' || inputs.chaos) && 'on' || 'off' }}
       STANTERPRISE_META_WORKFLOW_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4

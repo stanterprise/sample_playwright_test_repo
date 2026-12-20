@@ -157,8 +157,8 @@ transport errors, **not** durable processing correctness. After ingestion ends:
 
 1. Wait for the Observer processor backlog to drain; record ingestion/processor
    event rates, pending messages, retries/DLQ, CPU/RSS and database pool/load.
-2. Find the run by its ID or `MARKER=observer-load-projected` /
-   `observer-load-stress`; `WORKFLOW_URL` links back to GHA.
+2. Find the run by its ID or the `observer-load-projected` / `observer-load-stress`
+   marker (also `suite=load`, `profile=<suite>`); `WORKFLOW_URL` links back to GHA.
 3. Use the API's pagination to compare every test/attempt against the manifest
    and actual Playwright IDs. Expect 3,000/6,000 passing tests, retry index 0,
    matching step counts/depth, no stuck running executions and coherent stats.

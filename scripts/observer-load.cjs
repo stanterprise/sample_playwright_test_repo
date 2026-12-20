@@ -134,7 +134,7 @@ async function main() {
       OBSERVER_LOAD_WORKERS: String(workers), OBSERVER_LOAD_OUTPUT: batchDirectory,
       STANTERPRISE_RUN_ID: runId, STANTERPRISE_EXECUTION_ID: executionId,
       STANTERPRISE_TEST_RUN_NAME: `Observer ${values.suite} (${workload.tests} tests)`,
-      STANTERPRISE_META_MARKER: `observer-load-${values.suite}`,
+      STANTERPRISE_META_MARKER: [`observer-load-${values.suite}`, process.env.STANTERPRISE_META_MARKER].filter(Boolean).join(","),
       STANTERPRISE_META_LOAD_SUITE: values.suite,
       STANTERPRISE_META_EXPECTED_TESTS: String(workload.tests),
       STANTERPRISE_META_EXPECTED_USER_STEPS: String(workload.userSteps),

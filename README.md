@@ -133,6 +133,7 @@ npx playwright test
 | `STANTERPRISE_GRPC_TLS` | `false` for a plaintext local Observer |
 | `STANTERPRISE_RUN_ID` | Share one ID across shards to combine them into one run |
 | `STANTERPRISE_TEST_RUN_NAME` | Run display name |
+| `STANTERPRISE_META_MARKER` | Observer run markers: comma-separated `key=value` pairs or standalone names, e.g. `nightly,suite=lifelike` |
 | `STANTERPRISE_META_<KEY>` | Run metadata (`<KEY>=value`) |
 | `STANTERPRISE_DEBUG` | `true` for verbose reporter logging |
 
@@ -149,13 +150,25 @@ Helper scripts forward extra Playwright arguments and give each shard its own ap
 Set the repository secret `STANTERPRISE_INGESTION_AUTH_KEY` to the demo instance's ingestion key.
 
 - **Lifelike suite** ([lifelike.yml](.github/workflows/lifelike.yml)): scheduled runs use 3 shards with
-  chaos on and report to Observer with metadata `SUITE=lifelike`, `TRIGGER`, `BRANCH`, `COMMIT`, `CHAOS` and
-  `WORKFLOW_URL`. Manual dispatch can change the shard count, chaos, chaos rate, Playwright arguments and
-  whether to report. Shards share one run ID; the verify job merges the shard reports, uploads the HTML
-  report and runs the verifier. Schedules run only from the default branch.
+  chaos on and report to Observer with `COMMIT` and `WORKFLOW_URL` metadata. Manual dispatch can change the
+  shard count, chaos, chaos rate, Playwright arguments and whether to report. Shards share one run ID; the
+  verify job merges the shard reports, uploads the HTML report and runs the verifier. Schedules run only
+  from the default branch.
 - **Observer workload** ([observer-load.yml](.github/workflows/observer-load.yml)): the performance suites; see
   [workloads/observer-load/README.md](workloads/observer-load/README.md). Start with `smoke`.
 - **CI** ([ci.yml](.github/workflows/ci.yml)): pull requests and pushes to `master`.
+
+### Observer markers
+
+Workflow runs are classified with markers, so you can filter them in Observer. All shards of a run send
+the same markers, because only the first run start sets them.
+
+| Workflow | Markers |
+| --- | --- |
+| Lifelike suite | `demo-lifelike`, `suite=lifelike`, `source=github-actions`, `trigger=schedule` or `workflow_dispatch`, `branch=<name>`, `chaos=on` or `off`, `chaos-rate=<n>` |
+| Observer workload | `observer-load-<profile>`, `suite=load`, `profile=smoke`/`projected`/`stress`, `source=github-actions`, `trigger=workflow_dispatch`, `branch=<name>` |
+
+The local helper scripts use `STANTERPRISE_META_MARKER` if set, otherwise `test`.
 
 ## Useful commands
 
