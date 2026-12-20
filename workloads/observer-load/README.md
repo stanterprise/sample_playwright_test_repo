@@ -119,14 +119,17 @@ discarded or sampled at runtime.
 - Playwright `--shard` identifies **logical batches**, not GHA jobs: projected
   has 120 shards, stress 240. The four GHA jobs run 30/60 batches each, with
   disjoint round-robin assignments.
-- All jobs/batches share `load-<suite>-<repository id>-<workflow run id>-<attempt>`.
-  Each batch has its own execution ID and sends normal `run.start`/`run.end`
+- All jobs/batches share `load-<suite>-<repository id>-<workflow run id>`, which
+  stays the same across GHA re-runs. Each batch has its own execution ID
+  (`<run id>-attempt-<n>-batch-<b>`) and sends normal `run.start`/`run.end`
   events with the correct total logical-shard count.
+- Workflow markers include `language=typescript` and `framework=playwright`.
 - Observer should show **one logical run** with 3,000 or 6,000 tests and many
   executions/shards, not hundreds of unrelated runs.
-- GHA reruns get a fresh run ID. Use **Re-run all jobs**, not only failed jobs:
-  a failed-jobs-only rerun would intentionally lack the other tests in its new
-  logical run and the final completeness check will fail.
+- Re-runs report into the same Observer run as new executions. **Re-run failed
+  jobs** completes a partially delivered run, but the GHA completeness check only
+  counts the current attempt's artifacts, so it will fail. **Re-run all jobs**
+  passes that check but sends every test a second time.
 - This tests repeated shard finalization while other shards are active. It
   **does not** benchmark one enormous 3,000-test `run.start` payload or one
   uninterrupted reporter process. Do not compare its wall rate directly to a

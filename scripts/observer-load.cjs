@@ -127,7 +127,7 @@ async function main() {
   for (const batch of batches) {
     const batchDirectory = path.join(jobDirectory, `batch-${String(batch).padStart(4, "0")}`);
     fs.mkdirSync(batchDirectory);
-    const executionId = `${runId}-batch-${batch}`;
+    const executionId = `${runId}-attempt-${process.env.GITHUB_RUN_ATTEMPT || 1}-batch-${batch}`;
     const env = {
       ...process.env,
       OBSERVER_LOAD_SUITE: values.suite, OBSERVER_LOAD_REPORTING: String(values.report),

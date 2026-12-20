@@ -93,12 +93,13 @@ jobs:
       STANTERPRISE_GRPC_ENABLED: ${{ github.event_name == 'schedule' || inputs.report_to_observer }}
       STANTERPRISE_GRPC_ADDRESS: grpc.observer.rocks:443
       STANTERPRISE_GRPC_TLS: "true"
-      STANTERPRISE_RUN_ID: lifelike-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # Stable across "Re-run failed jobs", so re-run shards join the same Observer run as new executions.
+      STANTERPRISE_RUN_ID: lifelike-${{ github.repository_id }}-${{ github.run_id }}
       STANTERPRISE_TEST_RUN_NAME: "Acme Shop lifelike (${{ github.event_name }})"
       # Observer run markers (comma-separated key=value). Every shard must send the same value:
       # only the first run-start initializes a run's markers.
       STANTERPRISE_META_MARKER: >-
-        demo-lifelike,suite=lifelike,source=github-actions,trigger=${{ github.event_name }},branch=${{ github.ref_name }},chaos=${{ (github.event_name == 'schedule' || inputs.chaos) && 'on' || 'off' }},chaos-rate=${{ inputs.chaos_rate || '1' }}
+        demo-lifelike,suite=lifelike,language=typescript,framework=playwright,source=github-actions,trigger=${{ github.event_name }},branch=${{ github.ref_name }},chaos=${{ (github.event_name == 'schedule' || inputs.chaos) && 'on' || 'off' }},chaos-rate=${{ inputs.chaos_rate || '1' }}
       STANTERPRISE_META_COMMIT: ${{ github.sha }}
       STANTERPRISE_META_WORKFLOW_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -121,12 +122,14 @@ jobs:
         if: always()
         with:
           name: blob-report-${{ matrix.shard }}
+          overwrite: true
           path: blob-report/
           retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: shard-log-${{ matrix.shard }}
+          overwrite: true
           path: playwright-shard-${{ matrix.shard }}.log
           retention-days: 7
 
@@ -163,6 +166,7 @@ jobs:
         if: always()
         with:
           name: playwright-report
+          overwrite: true
           path: playwright-report/
           retention-days: 14
       - name: Verify outcomes and Observer delivery

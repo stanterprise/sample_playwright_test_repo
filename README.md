@@ -151,7 +151,8 @@ Set the repository secret `STANTERPRISE_INGESTION_AUTH_KEY` to the demo instance
 
 - **Lifelike suite** ([lifelike.yml](.github/workflows/lifelike.yml)): scheduled runs use 3 shards with
   chaos on and report to Observer with `COMMIT` and `WORKFLOW_URL` metadata. Manual dispatch can change the
-  shard count, chaos, chaos rate, Playwright arguments and whether to report. Shards share one run ID; the
+  shard count, chaos, chaos rate, Playwright arguments and whether to report. Shards share one run ID derived from the
+  workflow run ID, so **Re-run failed jobs** adds the re-run shards to the same Observer run. The
   verify job merges the shard reports, uploads the HTML report and runs the verifier. Schedules run only
   from the default branch.
 - **Observer workload** ([observer-load.yml](.github/workflows/observer-load.yml)): the performance suites; see
@@ -165,8 +166,8 @@ the same markers, because only the first run start sets them.
 
 | Workflow | Markers |
 | --- | --- |
-| Lifelike suite | `demo-lifelike`, `suite=lifelike`, `source=github-actions`, `trigger=schedule` or `workflow_dispatch`, `branch=<name>`, `chaos=on` or `off`, `chaos-rate=<n>` |
-| Observer workload | `observer-load-<profile>`, `suite=load`, `profile=smoke`/`projected`/`stress`, `source=github-actions`, `trigger=workflow_dispatch`, `branch=<name>` |
+| Lifelike suite | `demo-lifelike`, `suite=lifelike`, `language=typescript`, `framework=playwright`, `source=github-actions`, `trigger=schedule` or `workflow_dispatch`, `branch=<name>`, `chaos=on` or `off`, `chaos-rate=<n>` |
+| Observer workload | `observer-load-<profile>`, `suite=load`, `profile=smoke`/`projected`/`stress`, `language=typescript`, `framework=playwright`, `source=github-actions`, `trigger=workflow_dispatch`, `branch=<name>` |
 
 The local helper scripts use `STANTERPRISE_META_MARKER` if set, otherwise `test`.
 
