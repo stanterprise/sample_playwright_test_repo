@@ -14,7 +14,7 @@ function temporary(t) {
   return directory;
 }
 
-test("short profiles preserve case counts and fit four balanced source budgets", () => {
+test("short profiles preserve case counts and balance four sender assignments", () => {
   for (const [name, count, steps, heavyCount] of [
     ["projected", 3000, 87450, 4], ["stress", 6000, 174900, 8],
   ]) {
@@ -39,11 +39,6 @@ test("short profiles preserve case counts and fit four balanced source budgets",
       const heavyCases = assigned.filter(item => item.kind === "heavy");
       assert.equal(heavyCases.length, heavyCount / jobs);
       if (name === "stress") assert.equal(heavyCases.reduce((sum, item) => sum + item.steps, 0), 25000);
-      const totalSteps = assigned.reduce((sum, item) => sum + item.steps, 0);
-      // Two automatic hook steps/test, 20 ms/RPC, and 5 s/batch generation/startup allowance.
-      // This is an explicit capacity assumption, not a deployed latency measurement.
-      const estimatedEvents = 2 * totalSteps + 6 * assigned.length + 2 * batches.length;
-      assert.ok(estimatedEvents * 20 + batches.length * 5000 < 40 * 60_000);
       for (const batch of batches) {
         const batchSteps = definitions.slice((batch - 1) * workload.testsPerBatch, batch * workload.testsPerBatch)
           .reduce((sum, item) => sum + item.steps, 0);
@@ -82,13 +77,35 @@ test("full-sized step trees have exact nodes, unique titles, depth and sequentia
   }
 });
 
-test("runner fails fast on swallowed reporter delivery errors and kills timed-out batches", async t => {
+test("runner waits for reporter drain beyond the former deadlines and records elapsed time", async t => {
+  const directory = temporary(t);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  const pending = runChild(["-e",
+    'setTimeout(() => console.log("Stanterprise Reporter: Test run completed - Run ID: slow-drain"), 100)',
+  ], process.env, directory);
+  t.mock.timers.tick(46 * 60_000);
+  const result = await pending;
+  assert.equal(result.code, 0);
+  assert.equal(result.completed, true);
+  assert.equal(result.failure, undefined);
+  assert.equal(result.elapsedMs, 46 * 60_000);
+});
+
+test("runner fails fast on swallowed reporter delivery errors", async t => {
   const directory = temporary(t);
   const failed = await runChild(["-e", 'console.error("Failed to report step end"); setInterval(() => {}, 1000)'],
-    process.env, directory, 5000);
+    process.env, directory);
   assert.match(failed.failure, /delivery failure/);
-  const timedOut = await runChild(["-e", "setInterval(() => {}, 1000)"], process.env, directory, 200);
-  assert.match(timedOut.failure, /deadline exceeded/);
+});
+
+test("runner still stops the child on cancellation", async t => {
+  const directory = temporary(t);
+  const pending = runChild(["-e", "setInterval(() => {}, 1000)"], process.env, directory);
+  process.emit("SIGTERM");
+  const result = await pending;
+  assert.equal(result.failure, "Runner interrupted");
+  assert.equal(result.completed, false);
+  assert.notEqual(result.code, 0);
 });
 
 test("real reporter drains all smoke RPCs in order; auth errors cannot produce a green run", async t => {
@@ -128,7 +145,7 @@ test("real reporter drains all smoke RPCs in order; auth errors cannot produce a
     STANTERPRISE_RUN_ID: "load-local-verification",
   };
   const result = await runChild([path.join(__dirname, "observer-load.cjs"), "--suite=smoke", "--report", `--out=${directory}`],
-    env, directory, 45_000);
+    env, directory);
   assert.equal(result.code, 0, fs.readFileSync(path.join(directory, "playwright.log"), "utf8"));
   assert.equal(requests[0].method, "ReportRunStart");
   assert.equal(requests.at(-1).method, "ReportRunEnd");
@@ -167,7 +184,7 @@ test("real reporter drains all smoke RPCs in order; auth errors cannot produce a
   const failedDirectory = path.join(directory, "rejected");
   fs.mkdirSync(failedDirectory);
   const failed = await runChild([path.join(__dirname, "observer-load.cjs"), "--suite=smoke", "--report", `--out=${failedDirectory}`],
-    env, failedDirectory, 45_000);
+    env, failedDirectory);
   assert.notEqual(failed.code, 0);
   assert.throws(() => summarize(failedDirectory, "smoke"), /Incomplete/);
 });

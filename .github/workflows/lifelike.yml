@@ -1,0 +1,174 @@
+name: Lifelike suite
+run-name: "Lifelike suite (${{ github.event_name }}, ${{ github.run_id }})"
+
+# Populates the Observer demo instance with realistic runs: twice a day on the default
+# branch, or on demand. Chaos-tagged tests (@flaky, @unstable) fail at random by design;
+# scripts/verify-run.cjs fails the workflow only for unexpected harness problems.
+
+on:
+  schedule:
+    - cron: "17 6,18 * * *"
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: "Parallel shard jobs"
+        type: choice
+        default: "3"
+        options: ["1", "2", "3", "4", "6"]
+      chaos:
+        description: "Inject random faults into @flaky/@unstable tests"
+        type: boolean
+        default: true
+      chaos_rate:
+        description: "Fault probability multiplier (1 = lifelike, 0.5 = calmer, 3 = stormy)"
+        type: string
+        default: "1"
+      extra_args:
+        description: "Extra Playwright arguments, e.g. --grep @smoke or --project=chromium"
+        type: string
+        default: ""
+      report_to_observer:
+        description: "Send results to the Observer demo instance"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lifelike-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CI: "true"
+  SHARDS: ${{ inputs.shards || '3' }}
+  CHAOS: ${{ (github.event_name == 'schedule' || inputs.chaos) && 'on' || 'off' }}
+  CHAOS_RATE: ${{ inputs.chaos_rate || '1' }}
+  EXTRA_ARGS: ${{ inputs.extra_args }}
+  REPORT_TO_OBSERVER: ${{ github.event_name == 'schedule' || inputs.report_to_observer }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Validate ingestion secret
+        if: env.REPORT_TO_OBSERVER == 'true'
+        env:
+          STANTERPRISE_INGESTION_AUTH_KEY: ${{ secrets.STANTERPRISE_INGESTION_AUTH_KEY }}
+        run: |
+          node -e '
+            if (!/^[\x21-\x7e]{32,}$/.test(process.env.STANTERPRISE_INGESTION_AUTH_KEY || ""))
+              throw new Error("Missing or invalid STANTERPRISE_INGESTION_AUTH_KEY secret");
+          '
+      - name: List planned tests
+        id: plan
+        run: |
+          # shellcheck disable=SC2086
+          npx playwright test --list --reporter=json $EXTRA_ARGS > planned-tests.json
+          node -e 'console.log("shards=" + JSON.stringify(Array.from({ length: Number(process.env.SHARDS) }, (_, i) => i + 1)))' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planned-tests
+          path: planned-tests.json
+          retention-days: 7
+
+  test:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      STANTERPRISE_GRPC_ENABLED: ${{ github.event_name == 'schedule' || inputs.report_to_observer }}
+      STANTERPRISE_GRPC_ADDRESS: grpc.observer.rocks:443
+      STANTERPRISE_GRPC_TLS: "true"
+      STANTERPRISE_RUN_ID: lifelike-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+      STANTERPRISE_TEST_RUN_NAME: "Acme Shop lifelike (${{ github.event_name }})"
+      STANTERPRISE_META_SUITE: lifelike
+      STANTERPRISE_META_TRIGGER: ${{ github.event_name }}
+      STANTERPRISE_META_BRANCH: ${{ github.ref_name }}
+      STANTERPRISE_META_COMMIT: ${{ github.sha }}
+      STANTERPRISE_META_CHAOS: ${{ (github.event_name == 'schedule' || inputs.chaos) && 'on' || 'off' }}
+      STANTERPRISE_META_WORKFLOW_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Run shard ${{ matrix.shard }}/${{ env.SHARDS }}
+        env:
+          STANTERPRISE_INGESTION_AUTH_KEY: ${{ secrets.STANTERPRISE_INGESTION_AUTH_KEY }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          # Chaos failures are expected; the verify job decides whether the run is healthy.
+          # shellcheck disable=SC2086
+          npx playwright test --shard="$SHARD/$SHARDS" $EXTRA_ARGS 2>&1 | tee "playwright-shard-$SHARD.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-log-${{ matrix.shard }}
+          path: playwright-shard-${{ matrix.shard }}.log
+          retention-days: 7
+
+  verify:
+    if: ${{ always() && needs.plan.result == 'success' }}
+    needs: [plan, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blob-report-*
+          merge-multiple: true
+          path: all-blob-reports
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-log-*
+          merge-multiple: true
+          path: shard-logs
+      - uses: actions/download-artifact@v4
+        with:
+          name: planned-tests
+      - name: Merge shard reports
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: merged-results.json
+        run: npx playwright merge-reports --reporter=json,html all-blob-reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+      - name: Verify outcomes and Observer delivery
+        run: |
+          args=(--report merged-results.json --expected planned-tests.json)
+          for log in shard-logs/*.log; do args+=(--log "$log"); done
+          if [ "$REPORT_TO_OBSERVER" = "true" ]; then args+=(--require-delivery); fi
+          if [ "$CHAOS" = "off" ]; then args+=(--strict); fi
+          node scripts/verify-run.cjs "${args[@]}"

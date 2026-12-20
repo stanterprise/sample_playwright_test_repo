@@ -1,94 +1,73 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices, type ReporterDescription } from "@playwright/test";
 
-/**
- * Read environment variables from file.
- * https://github.com/motdotla/dotenv
- */
-// import dotenv from 'dotenv';
-// import path from 'path';
-// dotenv.config({ path: path.resolve(__dirname, '.env') });
+const PORT = Number(process.env.ACME_PORT || 3100);
+const isCI = !!process.env.CI;
 
-/**
- * See https://playwright.dev/docs/test-configuration.
- */
+// Workers inherit the env of the main process, so every process shares this run tag.
+process.env.ACME_RUN_TAG ||= `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+// Observer reporting is opt-in (STANTERPRISE_GRPC_ENABLED=true) and never runs for --list.
+const observerEnabled =
+  process.env.STANTERPRISE_GRPC_ENABLED?.toLowerCase() === "true" && !process.argv.includes("--list");
+
+const reporter: ReporterDescription[] = [
+  [isCI ? "dot" : "list"],
+  ["json", { outputFile: process.env.PLAYWRIGHT_JSON_OUTPUT_NAME || "test-results/results.json" }],
+  ["html", { open: "never" }],
+];
+if (isCI) reporter.push(["blob"]);
+if (observerEnabled) {
+  reporter.push([
+    "@stanterprise/playwright-reporter",
+    {
+      // STANTERPRISE_GRPC_ADDRESS / STANTERPRISE_GRPC_HOST(+PORT) take precedence over these defaults.
+      grpcHost: "grpc.observer.rocks",
+      grpcPort: 443,
+      grpcEnabled: true,
+      grpcTimeout: 30_000,
+      debug: process.env.STANTERPRISE_DEBUG === "true",
+    },
+  ]);
+}
+
+const e2e = { testDir: "./tests/e2e", dependencies: ["setup"] };
+
 export default defineConfig({
   testDir: "./tests",
-  /* Run tests in files in parallel */
   fullyParallel: true,
-  /* Fail the build on CI if you accidentally left test.only in the source code. */
-  forbidOnly: !!process.env.CI,
-  /* Retry on CI only */
-  retries: 3,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.WORKERS ? parseInt(process.env.WORKERS) : undefined,
-  /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-  reporter: [
-    ["list"],
-    ["json", { outputFile: "test-results/results.json" }],
-    [
-      "@stanterprise/playwright-reporter",
-      {
-        grpcAddress:
-          process.env.STANTERPRISE_GRPC_ADDRESS || "grpc.smoke.observer.rocks:443",
-        // grpcHost: "localhost",
-        // grpcAddress: "127.0.0.1:50051",
-        tls: true,
-        grpcTimeout: 30_000,
-        verbose: false,
-        debug: !process.env.CI,
-      },
-    ],
-  ], // Custom reporter for Stanterprise
-  /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
-  use: {
-    /* Base URL to use in actions like `await page.goto('/')`. */
-    // baseURL: 'http://localhost:3000',
-
-    /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
-    trace: "on-first-retry",
+  forbidOnly: isCI,
+  retries: isCI ? 2 : 1,
+  workers: process.env.WORKERS ? Number(process.env.WORKERS) : undefined,
+  timeout: 30_000,
+  expect: { timeout: 5_000 },
+  reporter,
+  metadata: {
+    chaos: process.env.CHAOS === "off" ? "off" : "on",
+    chaosRate: process.env.CHAOS_RATE || "1",
+    runTag: process.env.ACME_RUN_TAG,
   },
-
-  /* Configure projects for major browsers */
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    trace: "on-first-retry",
+    screenshot: "only-on-failure",
+    video: "retain-on-failure",
+    testIdAttribute: "data-testid",
+  },
+  webServer: {
+    command: "node app/server.mjs",
+    url: `http://localhost:${PORT}/api/health`,
+    env: { PORT: String(PORT) },
+    reuseExistingServer: !isCI,
+    stdout: "ignore",
+    stderr: "pipe",
+  },
   projects: [
-    {
-      name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
-    },
-    // {
-    //   name: "firefox",
-    //   use: { ...devices["Desktop Firefox"] },
-    // },
-
-    // {
-    //   name: "webkit",
-    //   use: { ...devices["Desktop Safari"] },
-    // },
-
-    /* Test against mobile viewports. */
-    // {
-    //   name: 'Mobile Chrome',
-    //   use: { ...devices['Pixel 5'] },
-    // },
-    // {
-    //   name: 'Mobile Safari',
-    //   use: { ...devices['iPhone 12'] },
-    // },
-
-    /* Test against branded browsers. */
-    // {
-    //   name: 'Microsoft Edge',
-    //   use: { ...devices['Desktop Edge'], channel: 'msedge' },
-    // },
-    // {
-    //   name: 'Google Chrome',
-    //   use: { ...devices['Desktop Chrome'], channel: 'chrome' },
-    // },
+    { name: "setup", testMatch: /.*\.setup\.ts/, teardown: "cleanup" },
+    { name: "cleanup", testMatch: /.*\.teardown\.ts/ },
+    { name: "chromium", ...e2e, grepInvert: /@mobile/, use: { ...devices["Desktop Chrome"] } },
+    { name: "firefox", ...e2e, grep: /@cross-browser/, use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", ...e2e, grep: /@cross-browser/, use: { ...devices["Desktop Safari"] } },
+    { name: "mobile-chrome", ...e2e, grep: /@mobile/, use: { ...devices["Pixel 7"] } },
+    { name: "api", testDir: "./tests/api", dependencies: ["setup"] },
   ],
-
-  /* Run your local dev server before starting the tests */
-  // webServer: {
-  //   command: 'npm run start',
-  //   url: 'http://localhost:3000',
-  //   reuseExistingServer: !process.env.CI,
-  // },
 });

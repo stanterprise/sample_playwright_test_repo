@@ -80,7 +80,7 @@ jobs:
   load:
     needs: prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.parallel_jobs) }}
@@ -93,7 +93,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Run bounded Playwright batches and drain reporting
+      - name: Run Playwright batches and drain reporting completely
         env:
           STANTERPRISE_INGESTION_AUTH_KEY: ${{ secrets.STANTERPRISE_INGESTION_AUTH_KEY }}
           JOB_INDEX: ${{ matrix.job }}

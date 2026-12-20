@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, "..");
 const deliveryError = /Failed to report|Failed to create gRPC client|gRPC disabled|Error during gRPC client cleanup|Stanterprise Reporter: An error/;
 const writeJSON = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
 
-function runChild(args, env, directory, timeoutMs) {
+function runChild(args, env, directory) {
   return new Promise((resolve, reject) => {
     const startedAt = new Date();
     const log = fs.createWriteStream(path.join(directory, "playwright.log"));
@@ -41,7 +41,6 @@ function runChild(args, env, directory, timeoutMs) {
     const interrupt = () => { failure = "Runner interrupted"; stop(); };
     process.once("SIGINT", interrupt);
     process.once("SIGTERM", interrupt);
-    const timer = setTimeout(() => { failure = "Batch/reporting deadline exceeded"; stop(); }, timeoutMs);
     for (const stream of [child.stdout, child.stderr]) {
       createInterface({ input: stream }).on("line", line => {
         log.write(line + "\n");
@@ -56,7 +55,6 @@ function runChild(args, env, directory, timeoutMs) {
     child.once("error", reject);
     log.once("error", error => { stop(); reject(error); });
     child.once("close", (code, signal) => {
-      clearTimeout(timer);
       clearTimeout(killTimer);
       process.removeListener("SIGINT", interrupt);
       process.removeListener("SIGTERM", interrupt);
@@ -126,10 +124,7 @@ async function main() {
   };
   writeJSON(summaryFile, summary);
   console.log(`Observer ${values.suite}: run=${runId}, job=${job}/${jobs}, batches=${batches.length}, reporting=${values.report}`);
-  const deadline = Date.now() + 45 * 60_000;
   for (const batch of batches) {
-    const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) throw new Error("45-minute job execution budget exhausted; campaign is incomplete");
     const batchDirectory = path.join(jobDirectory, `batch-${String(batch).padStart(4, "0")}`);
     fs.mkdirSync(batchDirectory);
     const executionId = `${runId}-batch-${batch}`;
@@ -147,7 +142,7 @@ async function main() {
     const result = await runChild([
       require.resolve("@playwright/test/cli"), "test", "--config=playwright.load.config.ts",
       `--shard=${batch}/${workload.batches}`,
-    ], env, batchDirectory, Math.min(20 * 60_000, remainingMs));
+    ], env, batchDirectory);
     let records = [];
     let error = result.failure;
     if (result.code !== 0 || (values.report && !result.completed)) {

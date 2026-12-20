@@ -75,25 +75,28 @@ workflows/users can still send traffic. Matrix jobs do not cancel each other on
 failure, so partial evidence is retained. Cancel the workflow explicitly if the
 instance is being overwhelmed.
 
-### One-hour target and its limits
+### Completion and measured duration
 
-The target is **one hour per suite**, not one hour for both suites combined.
-With four simultaneous jobs, a 20 ms average RPC time and a conservative
-5 seconds of generation/startup overhead per batch, the busiest projected job
-is budgeted at about **24 minutes**, and stress at about **38 minutes**. These are
-estimates, **not measurements of the deployed instance**. They include two
-automatic Playwright hook steps per test in addition to the planned user steps.
+The runner has **no elapsed-time deadline for a batch or job**. It waits for
+each batch's reporter queue to drain before starting the next batch, rather
+than truncating delivery to meet a one-hour target. Batch artifacts retain
+`startedAt`, `finishedAt` and `elapsedMs`, including reporter drain; compare
+these with `generationDurationMs` to assess actual reporting time.
 
-The runner allows **45 minutes per job**, including all batch generation and
-reporter drain, with **20 minutes maximum per batch**. GHA load jobs have a
-**50-minute timeout**, and preparation/summary jobs have 5 minutes each. This
-leaves room for setup and artifacts around the execution budget. Timeout means
-**failure/incomplete**, never a successful truncated workload.
+GitHub-hosted load jobs use the platform's **six-hour maximum** (`360` minutes),
+not an unlimited execution time. Preparation and summary jobs retain their
+five-minute limits. For longer runs, increase the job count to split work or
+run the batch runner outside GitHub-hosted Actions. Runner availability, RPC
+latency and downstream processing determine completion time; there is no
+one-hour guarantee.
 
-The target assumes all four runners are available together. GHA queue delays,
-workflow concurrency waiting, fewer concurrent jobs, slower RPCs or downstream
-processing backlog can still prevent completion/availability in the UI within
-one hour. The deadline caps sending; it cannot guarantee persistence latency.
+The three-minute Playwright timeout per test and 30-second deadline per gRPC
+attempt remain: these detect stuck test generation or transport failures, not
+the duration of draining a healthy reporter queue. Delivery errors and explicit
+cancellation still stop the child process; forced shutdown follows after
+10 seconds if necessary. Failure, cancellation or the platform limit means
+**incomplete**, never a successful truncated workload.
+
 The suites still create 3,000/6,000 tests and substantial step trees; ensure
 storage/retention is provisioned. These scripts never delete Observer data.
 
@@ -144,8 +147,8 @@ Artifacts are retained for seven days:
 
 Known reporter delivery errors cause a nonzero job result, even though the
 published reporter itself can swallow them. Missing counts, empty shards,
-duplicate cases, wrong depth/count, test failure, timeout or incomplete reporter
-shutdown also fail validation. This checking is tied to the pinned reporter
+duplicate cases, wrong depth/count, test failure, cancellation or incomplete
+reporter shutdown also fail validation. This checking is tied to the pinned reporter
 1.2.0; `npm run load:verify` exercises successful drain and authentication failure
 using an isolated loopback gRPC server.
 

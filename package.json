@@ -1,15 +1,19 @@
 {
   "name": "pw_experiment",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Acme Shop: a lifelike Playwright testbed and demo-data generator for Observer",
   "scripts": {
+    "app": "node app/server.mjs",
+    "test": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:stable": "CHAOS=off playwright test",
+    "test:report": "playwright show-report",
+    "verify:run": "node scripts/verify-run.cjs",
+    "verify:run:test": "node --test scripts/verify-run.test.cjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.load.json",
     "load:plan": "node ./scripts/observer-load.cjs --plan-only",
     "load:run": "node ./scripts/observer-load.cjs",
-    "load:verify": "node --test scripts/observer-load.test.cjs",
-    "generate:observer-ui": "node ./scripts/generate-observer-ui-suite.mjs",
-    "test:observer-ui:smoke": "npx playwright test tests/ui/observer-ui-smoke.spec.ts --project=chromium",
-    "test:observer-ui": "npx playwright test tests/ui tests/generated/observer-ui --project=chromium --grep @observer-ui"
+    "load:verify": "node --test scripts/observer-load.test.cjs"
   },
   "keywords": [],
   "author": "",
@@ -17,7 +21,8 @@
   "type": "commonjs",
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "@types/node": "^22.15.29"
+    "@types/node": "^22.15.29",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "@stanterprise/playwright-reporter": "1.2.0"
