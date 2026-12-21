@@ -75,6 +75,8 @@ Projects: `setup` → `chromium` (all e2e except `@mobile`), `firefox` and `webk
   `addInitScript`, `evaluate`, console and page-error capture, mobile emulation and touch.
 - **Network:** `page.route` mocking (`fulfill`), live response patching (`route.fetch`), header rewriting
   (`continue`), offline mode, request tracking, waiting for responses, API testing with `request` contexts.
+- **Observer reporting:** `@observer_demo` marks the catalog API smoke test as a representative
+  marker-reporting check; it is the counterpart to `pytest.mark.observer_demo` in the pytest sample.
 - **Attachments:** JSON, text, screenshots, CSV downloads, traces, videos and screenshots on failure, and
   artifacts of 100 KiB or more (a 3.6 MB PNG and a 128 KiB log) that Observer stores in object storage.
 
@@ -166,7 +168,7 @@ the same markers, because only the first run start sets them.
 
 | Workflow | Markers |
 | --- | --- |
-| Lifelike suite | `demo-lifelike`, `suite=lifelike`, `language=typescript`, `framework=playwright`, `source=github-actions`, `trigger=schedule` or `workflow_dispatch`, `branch=<name>`, `chaos=on` or `off`, `chaos-rate=<n>` |
+| Lifelike suite | `demo-lifelike`, `observer_demo`, `suite=lifelike`, `language=typescript`, `framework=playwright`, `source=github-actions`, `trigger=schedule` or `workflow_dispatch`, `branch=<name>`, `chaos=on` or `off`, `chaos-rate=<n>` |
 | Observer workload | `observer-load-<profile>`, `suite=load`, `profile=smoke`/`projected`/`stress`, `language=typescript`, `framework=playwright`, `source=github-actions`, `trigger=workflow_dispatch`, `branch=<name>` |
 
 The local helper scripts use `STANTERPRISE_META_MARKER` if set, otherwise `test`.
