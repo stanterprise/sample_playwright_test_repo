@@ -127,14 +127,14 @@ async function main() {
   for (const batch of batches) {
     const batchDirectory = path.join(jobDirectory, `batch-${String(batch).padStart(4, "0")}`);
     fs.mkdirSync(batchDirectory);
-    const executionId = `${runId}-batch-${batch}`;
+    const executionId = `${runId}-attempt-${process.env.GITHUB_RUN_ATTEMPT || 1}-batch-${batch}`;
     const env = {
       ...process.env,
       OBSERVER_LOAD_SUITE: values.suite, OBSERVER_LOAD_REPORTING: String(values.report),
       OBSERVER_LOAD_WORKERS: String(workers), OBSERVER_LOAD_OUTPUT: batchDirectory,
       STANTERPRISE_RUN_ID: runId, STANTERPRISE_EXECUTION_ID: executionId,
       STANTERPRISE_TEST_RUN_NAME: `Observer ${values.suite} (${workload.tests} tests)`,
-      STANTERPRISE_META_MARKER: `observer-load-${values.suite}`,
+      STANTERPRISE_META_MARKER: [`observer-load-${values.suite}`, process.env.STANTERPRISE_META_MARKER].filter(Boolean).join(","),
       STANTERPRISE_META_LOAD_SUITE: values.suite,
       STANTERPRISE_META_EXPECTED_TESTS: String(workload.tests),
       STANTERPRISE_META_EXPECTED_USER_STEPS: String(workload.userSteps),

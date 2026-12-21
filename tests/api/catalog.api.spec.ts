@@ -2,23 +2,27 @@ import { test, expect } from "../support/fixtures";
 import { products } from "../support/data";
 
 test.describe("Catalog API", { tag: "@api" }, () => {
-  test("lists products with a stable schema", { tag: "@smoke" }, async ({ request }) => {
-    const response = await request.get("/api/products");
-    await expect(response).toBeOK();
-    expect(response.headers()["content-type"]).toContain("application/json");
-    const { total, items } = await response.json();
-    expect(total).toBe(12);
-    expect(items[0]).toEqual({
-      id: expect.any(Number),
-      sku: expect.stringMatching(/^ACM-\d{4}$/),
-      name: expect.any(String),
-      category: expect.any(String),
-      price: expect.any(Number),
-      stock: expect.any(Number),
-      rating: expect.any(Number),
-      description: expect.any(String),
-    });
-  });
+  test(
+    "lists products with a stable schema",
+    { tag: ["@smoke", "@observer_demo"] },
+    async ({ request }) => {
+      const response = await request.get("/api/products");
+      await expect(response).toBeOK();
+      expect(response.headers()["content-type"]).toContain("application/json");
+      const { total, items } = await response.json();
+      expect(total).toBe(12);
+      expect(items[0]).toEqual({
+        id: expect.any(Number),
+        sku: expect.stringMatching(/^ACM-\d{4}$/),
+        name: expect.any(String),
+        category: expect.any(String),
+        price: expect.any(Number),
+        stock: expect.any(Number),
+        rating: expect.any(Number),
+        description: expect.any(String),
+      });
+    },
+  );
 
   const sorts = [
     { sort: "price-asc", key: "price", direction: 1 },

@@ -75,6 +75,8 @@ Projects: `setup` → `chromium` (all e2e except `@mobile`), `firefox` and `webk
   `addInitScript`, `evaluate`, console and page-error capture, mobile emulation and touch.
 - **Network:** `page.route` mocking (`fulfill`), live response patching (`route.fetch`), header rewriting
   (`continue`), offline mode, request tracking, waiting for responses, API testing with `request` contexts.
+- **Observer reporting:** `@observer_demo` marks the catalog API smoke test as a representative
+  marker-reporting check; it is the counterpart to `pytest.mark.observer_demo` in the pytest sample.
 - **Attachments:** JSON, text, screenshots, CSV downloads, traces, videos and screenshots on failure, and
   artifacts of 100 KiB or more (a 3.6 MB PNG and a 128 KiB log) that Observer stores in object storage.
 
@@ -133,6 +135,7 @@ npx playwright test
 | `STANTERPRISE_GRPC_TLS` | `false` for a plaintext local Observer |
 | `STANTERPRISE_RUN_ID` | Share one ID across shards to combine them into one run |
 | `STANTERPRISE_TEST_RUN_NAME` | Run display name |
+| `STANTERPRISE_META_MARKER` | Observer run markers: comma-separated `key=value` pairs or standalone names, e.g. `nightly,suite=lifelike` |
 | `STANTERPRISE_META_<KEY>` | Run metadata (`<KEY>=value`) |
 | `STANTERPRISE_DEBUG` | `true` for verbose reporter logging |
 
@@ -149,13 +152,26 @@ Helper scripts forward extra Playwright arguments and give each shard its own ap
 Set the repository secret `STANTERPRISE_INGESTION_AUTH_KEY` to the demo instance's ingestion key.
 
 - **Lifelike suite** ([lifelike.yml](.github/workflows/lifelike.yml)): scheduled runs use 3 shards with
-  chaos on and report to Observer with metadata `SUITE=lifelike`, `TRIGGER`, `BRANCH`, `COMMIT`, `CHAOS` and
-  `WORKFLOW_URL`. Manual dispatch can change the shard count, chaos, chaos rate, Playwright arguments and
-  whether to report. Shards share one run ID; the verify job merges the shard reports, uploads the HTML
-  report and runs the verifier. Schedules run only from the default branch.
+  chaos on and report to Observer with `COMMIT` and `WORKFLOW_URL` metadata. Manual dispatch can change the
+  shard count, chaos, chaos rate, Playwright arguments and whether to report. Shards share one run ID derived from the
+  workflow run ID, so **Re-run failed jobs** adds the re-run shards to the same Observer run. The
+  verify job merges the shard reports, uploads the HTML report and runs the verifier. Schedules run only
+  from the default branch.
 - **Observer workload** ([observer-load.yml](.github/workflows/observer-load.yml)): the performance suites; see
   [workloads/observer-load/README.md](workloads/observer-load/README.md). Start with `smoke`.
 - **CI** ([ci.yml](.github/workflows/ci.yml)): pull requests and pushes to `master`.
+
+### Observer markers
+
+Workflow runs are classified with markers, so you can filter them in Observer. All shards of a run send
+the same markers, because only the first run start sets them.
+
+| Workflow | Markers |
+| --- | --- |
+| Lifelike suite | `demo-lifelike`, `observer_demo`, `suite=lifelike`, `language=typescript`, `framework=playwright`, `source=github-actions`, `trigger=schedule` or `workflow_dispatch`, `branch=<name>`, `chaos=on` or `off`, `chaos-rate=<n>` |
+| Observer workload | `observer-load-<profile>`, `suite=load`, `profile=smoke`/`projected`/`stress`, `language=typescript`, `framework=playwright`, `source=github-actions`, `trigger=workflow_dispatch`, `branch=<name>` |
+
+The local helper scripts use `STANTERPRISE_META_MARKER` if set, otherwise `test`.
 
 ## Useful commands
 

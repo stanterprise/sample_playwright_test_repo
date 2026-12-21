@@ -39,8 +39,11 @@ concurrency:
 env:
   STANTERPRISE_GRPC_ADDRESS: grpc.observer.rocks:443
   STANTERPRISE_GRPC_TLS: "true"
-  STANTERPRISE_RUN_ID: load-${{ inputs.suite }}-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+  # Stable across re-runs; the runner adds the attempt to each batch's execution ID.
+  STANTERPRISE_RUN_ID: load-${{ inputs.suite }}-${{ github.repository_id }}-${{ github.run_id }}
   STANTERPRISE_META_WORKFLOW_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  # Observer run markers (comma-separated key=value); the runner prepends observer-load-<suite>.
+  STANTERPRISE_META_MARKER: suite=load,profile=${{ inputs.suite }},language=typescript,framework=playwright,source=github-actions,trigger=${{ github.event_name }},branch=${{ github.ref_name }}
   LOAD_SUITE: ${{ inputs.suite }}
   LOAD_JOBS: ${{ inputs.jobs }}
   LOAD_WORKERS: ${{ inputs.workers }}
